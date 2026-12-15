@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import SFMCSDK
 import MarketingCloudSDK
+import PushFeatureSDK
 
 let onLogEvent = "onLog"
 let onInboxResponseEvent = "onInboxResponse"
@@ -48,41 +49,41 @@ public class ExpoMarketingCloudSdkModule: Module, ExpoMarketingCloudSdkLoggerDel
     
     // Event: onRegistrationResponseSucceededEvent
     OnStartObserving(onRegistrationResponseSucceededEvent) {
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement { mp in
         mp.setRegistrationCallback() { response in
           self.sendEvent("onRegistrationResponseSucceeded", ["response": response])
         }
       }
     }
     OnStopObserving(onRegistrationResponseSucceededEvent) {
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement { mp in
         mp.unsetRegistrationCallback()
       }
     }
 
     AsyncFunction("isPushEnabled") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
-        promise.resolve(mp.pushEnabled())
+      self.withPushFeature(promise: promise) { push in
+        promise.resolve(push.isPushEnabled())
       }
     }
 
     AsyncFunction("enablePush") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
-        mp.setPushEnabled(true)
-        promise.resolve(mp.pushEnabled())
+      self.withPushFeature(promise: promise) { push in
+        push.setPushEnabled(pushEnabled: true)
+        promise.resolve(push.isPushEnabled())
       }
     }
 
     AsyncFunction("disablePush") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
-        mp.setPushEnabled(false)
-        promise.resolve(mp.pushEnabled())
+      self.withPushFeature(promise: promise) { push in
+        push.setPushEnabled(pushEnabled: false)
+        promise.resolve(push.isPushEnabled())
       }
     }
 
     AsyncFunction("getSystemToken") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
-        promise.resolve(mp.deviceToken())
+      self.withPushFeature(promise: promise) { push in
+        promise.resolve(push.deviceToken())
       }
     }
     
@@ -90,9 +91,9 @@ public class ExpoMarketingCloudSdkModule: Module, ExpoMarketingCloudSdkLoggerDel
       do {
         let token = try ExpoMarketingCloudSdkDeviceToken.init(hexString: token)
         
-        SFMCSdk.requestPushSdk { mp in
-          mp.setDeviceToken(token.data)
-          promise.resolve(mp.deviceToken())
+        self.withPushFeature(promise: promise) { push in
+          push.setDeviceToken(token.data)
+          promise.resolve(push.deviceToken())
         }
       } catch {
         promise.reject("invalid-hex-token", "Failed to convert token to data type")
@@ -100,61 +101,70 @@ public class ExpoMarketingCloudSdkModule: Module, ExpoMarketingCloudSdkLoggerDel
     }
 
     AsyncFunction("getDeviceID") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.deviceIdentifier())
       }
     }
 
     AsyncFunction("getAttributes") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.attributes())
       }
     }
 
     AsyncFunction("setAttribute") { (key: String, value: String, promise: Promise) in
-      SFMCSdk.identity.setProfileAttribute(key, value)
+      SFMCSdk.identity.edit { model in
+        model.addAttribute(key: key, value: value)
+        return model
+      }
       
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.attributes())
       }
     }
 
     AsyncFunction("clearAttribute") { (key: String, promise: Promise) in
-      SFMCSdk.identity.clearProfileAttribute(key: key)
+      SFMCSdk.identity.edit { model in
+        model.clearAttribute(key: key)
+        return model
+      }
       
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.attributes())
       }
     }
 
     AsyncFunction("addTag") { (tag: String, promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.addTag(tag))
       }
     }
 
     AsyncFunction("removeTag") { (tag: String, promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.removeTag(tag))
       }
     }
 
     AsyncFunction("getTags") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(Array(mp.tags() ?? []))
       }
     }
 
     AsyncFunction("setContactKey") { (contactKey: String, promise: Promise) in
-      SFMCSdk.identity.setProfileId(contactKey)
+      SFMCSdk.identity.edit { model in
+        model.profileId = contactKey
+        return model
+      }
       
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.contactKey())
       }
     }
 
     AsyncFunction("getContactKey") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.contactKey())
       }
     }
@@ -170,73 +180,73 @@ public class ExpoMarketingCloudSdkModule: Module, ExpoMarketingCloudSdkLoggerDel
     }
 
     AsyncFunction("deleteMessage") { (messageId: String, promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.markMessageWithIdDeleted(messageId: messageId))
       }
     }
 
     AsyncFunction("getDeletedMessageCount") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.getDeletedMessagesCount())
       }
     }
 
     AsyncFunction("getDeletedMessages") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(self.messagesToJSValue(messages: mp.getDeletedMessages()))
       }
     }
 
     AsyncFunction("getMessageCount") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.getAllMessagesCount())
       }
     }
 
     AsyncFunction("getMessages") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(self.messagesToJSValue(messages: mp.getAllMessages()))
       }
     }
 
     AsyncFunction("getReadMessageCount") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.getReadMessagesCount())
       }
     }
 
     AsyncFunction("getReadMessages") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(self.messagesToJSValue(messages: mp.getReadMessages()))
       }
     }
 
     AsyncFunction("getUnreadMessageCount") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.getUnreadMessagesCount())
       }
     }
 
     AsyncFunction("getUnreadMessages") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(self.messagesToJSValue(messages: mp.getUnreadMessages()))
       }
     }
 
     AsyncFunction("markAllMessagesDeleted") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.markAllMessagesDeleted())
       }
     }
 
     AsyncFunction("markAllMessagesRead") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.markAllMessagesRead())
       }
     }
 
     AsyncFunction("refreshInbox") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         let successful = mp.refreshMessages()
         if (successful == false) {
           promise.resolve(false)
@@ -251,13 +261,13 @@ public class ExpoMarketingCloudSdkModule: Module, ExpoMarketingCloudSdkLoggerDel
     }
 
     AsyncFunction("setMessageRead") { (messageId: String, promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.markMessageWithIdRead(messageId: messageId))
       }
     }
     
     AsyncFunction("trackMessageOpened") { (messageId: String, promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         let messages = mp.getAllMessages()
         
         if let messages = messages {
@@ -276,20 +286,20 @@ public class ExpoMarketingCloudSdkModule: Module, ExpoMarketingCloudSdkLoggerDel
     }
 
     AsyncFunction("isAnalyticsEnabled") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         promise.resolve(mp.isAnalyticsEnabled())
       }
     }
 
     AsyncFunction("enableAnalytics") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         mp.setAnalyticsEnabled(true)
         promise.resolve(mp.isAnalyticsEnabled())
       }
     }
 
     AsyncFunction("disableAnalytics") { (promise: Promise) in
-      SFMCSdk.requestPushSdk { mp in
+      self.withEngagement(promise: promise) { mp in
         mp.setAnalyticsEnabled(false)
         promise.resolve(mp.isAnalyticsEnabled())
       }
@@ -299,7 +309,7 @@ public class ExpoMarketingCloudSdkModule: Module, ExpoMarketingCloudSdkLoggerDel
   
   @objc
   private func inboxMessagesNewInboxMessagesListener() {
-    SFMCSdk.requestPushSdk { mp in
+    self.withEngagement { mp in
       self.sendEvent("onInboxResponse", [
         "messages": self.messagesToJSValue(messages: mp.getAllMessages())
       ])
@@ -323,6 +333,30 @@ public class ExpoMarketingCloudSdkModule: Module, ExpoMarketingCloudSdkLoggerDel
     ])
   }
   
+  private func withEngagement(promise: Promise? = nil, _ callback: @escaping (MarketingCloudSdkInterface) -> Void) {
+    MarketingCloudSdk.requestSdk { sdk in
+      guard let sdk else {
+        if let promise {
+          promise.reject("ERR_SFMC_SDK_INIT", "Marketing Cloud SDK is unavailable")
+        } else {
+          log.warn("[expo-marketingcloudsdk] Marketing Cloud SDK is unavailable.")
+        }
+        return
+      }
+      callback(sdk)
+    }
+  }
+
+  private func withPushFeature(promise: Promise, _ callback: @escaping (PushFeatureApi) -> Void) {
+    PushFeature.requestSdk { sdk in
+      guard let sdk else {
+        promise.reject("ERR_SFMC_SDK_INIT", "Marketing Cloud Push Feature is unavailable")
+        return
+      }
+      callback(sdk)
+    }
+  }
+
   private func messagesToJSValue(messages: [Any]?) -> [[AnyHashable : Any?]] {
     if let messages = messages {
       let dateFormatter = ISO8601DateFormatter()

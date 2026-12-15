@@ -2,6 +2,7 @@ import ExpoModulesCore
 import ExpoNotifications
 import SFMCSDK
 import MarketingCloudSDK
+import PushFeatureSDK
 
 public class ExpoMarketingCloudSdkAppDelegateSubscriber : ExpoAppDelegateSubscriber {
   private var notificationDelegate: ExpoMarketingCloudSdkNotificationsDelegate?
@@ -26,9 +27,7 @@ public class ExpoMarketingCloudSdkAppDelegateSubscriber : ExpoAppDelegateSubscri
       SFMCSdk.setLogger(logLevel: .debug)
     }
     
-    // Use the Mobile Push Config Builder to configure the Mobile Push Module. This gives you the maximum flexibility in SDK configuration.
-    // The builder lets you configure the module parameters at runtime.
-    var mobilePushBuilder = PushConfigBuilder(appId: appId)
+    var mobilePushBuilder = MarketingCloudSdkConfigBuilder(appId: appId)
         .setAccessToken(accessToken)
         .setMarketingCloudServerUrl(serverUrl)
         .setInboxEnabled(inboxEnabled)
@@ -42,27 +41,28 @@ public class ExpoMarketingCloudSdkAppDelegateSubscriber : ExpoAppDelegateSubscri
       mobilePushBuilder = mobilePushBuilder.setMid(mid)
     }
     
-    // Set the completion handler to take action when module initialization is completed. The result indicates if initialization was sucesfull or not.
-    // Seting the completion handler is optional.
-    let completionHandler: (OperationResult) -> () = { result in
-        if result == .success {
-          // module is fully configured and ready for user
+    let completionHandler: ([ModuleInitStatus]) -> Void = { statuses in
+      for status in statuses {
+        if status.moduleName == .pushFeature && status.initStatus == .success {
           let delegate = ExpoMarketingCloudSdkNotificationsDelegate()
           self.notificationDelegate = delegate
           NotificationCenterManager.shared.addDelegate(delegate)
-  
-        } else if result == .error {
-          // module failed to initialize, check logs for more details
-          log.warn("[expo-marketingcloudsdk] Failed to initialize instance.")
-        } else if result == .cancelled {
-          // module initialization was cancelled (for example due to re-confirguration triggered before init was completed)
-        } else if result == .timeout {
-          // module failed to initialize due to timeout, check logs for more details
+        } else if status.initStatus != .success {
+          log.warn("[expo-marketingcloudsdk] Failed to initialize \(status.moduleName.rawValue): \(status.initStatus.rawValue)")
         }
+      }
     }
             
-    // Once you've created the mobile push configuration, intialize the SDK.
-    SFMCSdk.initializeSdk(ConfigBuilder().setPush(config: mobilePushBuilder.build(), onCompletion: completionHandler).build())
+    let pushFeatureConfig = PushFeatureConfigBuilder()
+      .setApplicationControlsBadging(applicationControlsBadging)
+      .build()
+    SFMCSdk.initializeSdk(
+      ConfigBuilder()
+        .setEngagement(config: mobilePushBuilder.build())
+        .setPushFeature(config: pushFeatureConfig)
+        .build(),
+      completion: completionHandler
+    )
     
     return true
   }

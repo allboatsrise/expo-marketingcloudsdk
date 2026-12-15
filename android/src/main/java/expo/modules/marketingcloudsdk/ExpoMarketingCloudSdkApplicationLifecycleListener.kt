@@ -8,8 +8,9 @@ import android.util.Log
 import com.salesforce.marketingcloud.MCLogListener
 import com.salesforce.marketingcloud.MarketingCloudConfig
 import com.salesforce.marketingcloud.MarketingCloudSdk
-import com.salesforce.marketingcloud.notifications.NotificationCustomizationOptions
-import com.salesforce.marketingcloud.notifications.NotificationManager
+import com.salesforce.marketingcloud.pushfeature.config.PushFeatureConfig
+import com.salesforce.marketingcloud.pushfeature.notifications.NotificationCustomizationOptions
+import com.salesforce.marketingcloud.pushfeature.notifications.NotificationManager
 import com.salesforce.marketingcloud.sfmcsdk.SFMCSdk
 import com.salesforce.marketingcloud.sfmcsdk.SFMCSdkModuleConfig
 import com.salesforce.marketingcloud.sfmcsdk.components.logging.LogLevel
@@ -26,28 +27,27 @@ class ExpoMarketingCloudSdkApplicationLifecycleListener : ApplicationLifecycleLi
       SFMCSdk.setLogging(LogLevel.DEBUG, LogListener.AndroidLogger())
       MarketingCloudSdk.setLogLevel(MCLogListener.VERBOSE)
       MarketingCloudSdk.setLogListener(MCLogListener.AndroidLogListener())
-      SFMCSdk.requestSdk { sdk ->
-        sdk.mp { push ->
-          push.registrationManager.registerForRegistrationEvents {
-            // Log the registration on successful sends to the MC
-            Log.i("~#SFMC-expo", "Registration: $it")
-          }
+      MarketingCloudSdk.requestSdk { engagement ->
+        engagement.registrationManager.registerForRegistrationEvents {
+          Log.i("~#SFMC-expo", "Registration: $it")
         }
       }
     }
 
     // Configure Salesforce Marketing Cloud SDK
     SFMCSdk.configure(application, SFMCSdkModuleConfig.build {
-      pushModuleConfig = MarketingCloudConfig.builder().apply {
+      engagementModuleConfig = MarketingCloudConfig.builder().apply {
         setApplicationId(getAppId(application))
         if(getMid(application) != "") setMid(getMid(application))
         setAccessToken(getAccessToken(application))
         setAnalyticsEnabled(getAnalyticsEnabled(application))
         setMarketingCloudServerUrl(getServerUrl(application))
         setDelayRegistrationUntilContactKeyIsSet(getDelayRegistrationUntilContactKeyIsSet(application))
-        if(getSenderId(application) != "") setSenderId(getSenderId(application))
         setInboxEnabled(getInboxEnabled(application))
         setMarkMessageReadOnInboxNotificationOpen(getMarkMessageReadOnInboxNotificationOpen(application))
+      }.build(application)
+      pushFeatureModuleConfig = PushFeatureConfig.builder().apply {
+        if(getSenderId(application) != "") setSenderId(getSenderId(application))
         setNotificationCustomizationOptions(
           NotificationCustomizationOptions.create { context, notificationMessage ->
             val builder = NotificationManager.getDefaultNotificationBuilder(
@@ -92,7 +92,7 @@ class ExpoMarketingCloudSdkApplicationLifecycleListener : ApplicationLifecycleLi
             )
           }
         )
-      }.build(application)
+      }.build()
     }) { initStatus ->
       // TODO handle initialization status
       Log.e("SMFCSdk: initStatus", initStatus.toString())

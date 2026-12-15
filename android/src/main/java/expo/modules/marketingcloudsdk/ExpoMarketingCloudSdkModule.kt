@@ -8,7 +8,8 @@ import com.salesforce.marketingcloud.sfmcsdk.SFMCSdk
 import com.salesforce.marketingcloud.sfmcsdk.components.events.EventManager
 import com.salesforce.marketingcloud.sfmcsdk.components.logging.LogLevel
 import com.salesforce.marketingcloud.sfmcsdk.components.logging.LogListener
-import com.salesforce.marketingcloud.sfmcsdk.modules.push.PushModuleInterface
+import com.salesforce.marketingcloud.pushfeature.PushFeature
+import com.salesforce.marketingcloud.pushfeature.PushFeatureInitializationStatus
 import com.salesforce.marketingcloud.messages.inbox.InboxMessage
 import com.salesforce.marketingcloud.messages.inbox.InboxMessageManager.InboxResponseListener
 import com.salesforce.marketingcloud.registration.Registration
@@ -38,84 +39,93 @@ class ExpoMarketingCloudSdkModule : Module() {
     Events("onLog", "onInboxResponse", "onRegistrationResponseSucceeded")
 
     AsyncFunction("isPushEnabled") { promise: Promise ->
-      whenPushModuleReady(promise) { mp -> promise.resolve(mp.pushMessageManager.isPushEnabled) }
+      whenPushFeatureReady(promise) { push -> promise.resolve(push.getPushMessageManager().isPushEnabled()) }
     }
 
     AsyncFunction("enablePush") { promise: Promise ->
-      whenPushModuleReady(promise) { mp ->
-        mp.pushMessageManager.enablePush()
-        promise.resolve(mp.pushMessageManager.isPushEnabled)
+      whenPushFeatureReady(promise) { mp ->
+        mp.getPushMessageManager().enablePush()
+        promise.resolve(mp.getPushMessageManager().isPushEnabled())
       }
     }
 
     AsyncFunction("disablePush") { promise: Promise ->
-      whenPushModuleReady(promise) { mp ->
-        mp.pushMessageManager.disablePush()
-        promise.resolve(mp.pushMessageManager.isPushEnabled)
+      whenPushFeatureReady(promise) { mp ->
+        mp.getPushMessageManager().disablePush()
+        promise.resolve(mp.getPushMessageManager().isPushEnabled())
       }
     }
 
     AsyncFunction("getSystemToken") { promise: Promise ->
-      whenPushModuleReady(promise) { mp -> promise.resolve(mp.pushMessageManager.pushToken) }
+      whenPushFeatureReady(promise) { mp -> promise.resolve(mp.getPushMessageManager().getPushToken()) }
     }
 
     AsyncFunction("setSystemToken") {token: String, promise: Promise ->
-      whenPushModuleReady(promise) { mp ->
-        mp.pushMessageManager.setPushToken(token)
-        promise.resolve(mp.pushMessageManager.pushToken)
+      whenPushFeatureReady(promise) { mp ->
+        mp.getPushMessageManager().setPushToken(token)
+        promise.resolve(mp.getPushMessageManager().getPushToken())
       }
     }
 
     AsyncFunction("getDeviceID") { promise: Promise ->
-      whenPushModuleReady(promise) { mp -> promise.resolve(mp.registrationManager.deviceId) }
+      whenEngagementReady(promise) { mp -> promise.resolve(mp.registrationManager.deviceId) }
     }
 
     AsyncFunction("getAttributes") { promise: Promise ->
-      whenPushModuleReady(promise) { mp -> promise.resolve(mp.registrationManager.attributes)}
+      whenEngagementReady(promise) { mp -> promise.resolve(mp.registrationManager.attributes)}
     }
 
     AsyncFunction("setAttribute") {key: String, value: String, promise: Promise ->
       SFMCSdk.requestSdk { sdk ->
-        sdk.identity.setProfileAttribute(key, value)
-        whenPushModuleReady(promise) { mp -> promise.resolve(mp.registrationManager.attributes)}
+        if (!sdk.identity.edit { attributes.put(key, value) }) {
+          promise.reject("ERR_SFMC_IDENTITY", "Failed to set the profile attribute", null)
+          return@requestSdk
+        }
+        whenEngagementReady(promise) { mp -> promise.resolve(mp.registrationManager.attributes)}
       }
     }
 
     AsyncFunction("clearAttribute") {key: String, promise: Promise ->
       SFMCSdk.requestSdk { sdk ->
-        sdk.identity.clearProfileAttribute(key)
-        whenPushModuleReady(promise) { mp -> promise.resolve(mp.registrationManager.attributes)}
+        if (!sdk.identity.edit { attributes.clear(key) }) {
+          promise.reject("ERR_SFMC_IDENTITY", "Failed to clear the profile attribute", null)
+          return@requestSdk
+        }
+        whenEngagementReady(promise) { mp -> promise.resolve(mp.registrationManager.attributes)}
       }
     }
 
     AsyncFunction("addTag") {tag: String, promise: Promise ->
-      whenPushModuleReady(promise) { mp ->
+      whenEngagementReady(promise) { mp ->
         mp.registrationManager.edit().addTag(tag).commit()
         promise.resolve(mp.registrationManager.tags)
       }
     }
 
     AsyncFunction("removeTag") {tag: String, promise: Promise ->
-      whenPushModuleReady(promise) { mp ->
+      whenEngagementReady(promise) { mp ->
         mp.registrationManager.edit().removeTag(tag).commit()
         promise.resolve(mp.registrationManager.tags)
       }
     }
 
     AsyncFunction("getTags") { promise: Promise ->
-      whenPushModuleReady(promise) { mp -> promise.resolve(mp.registrationManager.tags)}
+      whenEngagementReady(promise) { mp -> promise.resolve(mp.registrationManager.tags)}
     }
 
     AsyncFunction("setContactKey") { contactKey: String, promise: Promise ->
       SFMCSdk.requestSdk { sdk ->
-        sdk.identity.setProfileId(contactKey)
+        if (!sdk.identity.edit { profileId = contactKey }) {
+          promise.reject("ERR_SFMC_IDENTITY", "Failed to set the contact key", null)
+          return@requestSdk
+        }
 
-        whenPushModuleReady(promise) {mp -> promise.resolve(mp.moduleIdentity.profileId)}
+        whenEngagementReady(promise) {mp -> promise.resolve(mp.registrationManager.contactKey)}
       }
     }
 
     AsyncFunction("getContactKey") { promise: Promise ->
-      whenPushModuleReady(promise) {mp -> promise.resolve(mp.moduleIdentity.profileId)}
+      whenEngagementReady(promise) {mp -> promise.resolve(mp.registrationManager.contactKey)}
     }
 
     AsyncFunction("getSdkState") { promise: Promise ->
@@ -133,59 +143,59 @@ class ExpoMarketingCloudSdkModule : Module() {
     }
 
     AsyncFunction("deleteMessage") { messageId: String, promise: Promise ->
-      whenPushModuleReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.deleteMessage(messageId))}
+      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.deleteMessage(messageId))}
     }
 
     AsyncFunction("getDeletedMessageCount") { promise: Promise ->
-      whenPushModuleReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.deletedMessageCount)}
+      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.deletedMessageCount)}
     }
 
     AsyncFunction("getDeletedMessages") { promise: Promise ->
-      whenPushModuleReady(promise) {mp -> promise.resolve(messagesToJSValue(mp.inboxMessageManager.deletedMessages))}
+      whenEngagementReady(promise) {mp -> promise.resolve(messagesToJSValue(mp.inboxMessageManager.deletedMessages))}
     }
 
     AsyncFunction("getMessageCount") { promise: Promise ->
-      whenPushModuleReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.messageCount)}
+      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.messageCount)}
     }
 
     AsyncFunction("getMessages") { promise: Promise ->
-      whenPushModuleReady(promise) {mp -> promise.resolve(messagesToJSValue(mp.inboxMessageManager.messages))}
+      whenEngagementReady(promise) {mp -> promise.resolve(messagesToJSValue(mp.inboxMessageManager.messages))}
     }
 
     AsyncFunction("getReadMessageCount") { promise: Promise ->
-      whenPushModuleReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.readMessageCount)}
+      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.readMessageCount)}
     }
 
     AsyncFunction("getReadMessages") { promise: Promise ->
-      whenPushModuleReady(promise) {mp -> promise.resolve(messagesToJSValue(mp.inboxMessageManager.readMessages))}
+      whenEngagementReady(promise) {mp -> promise.resolve(messagesToJSValue(mp.inboxMessageManager.readMessages))}
     }
 
     AsyncFunction("getUnreadMessageCount") { promise: Promise ->
-      whenPushModuleReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.unreadMessageCount)}
+      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.unreadMessageCount)}
     }
 
     AsyncFunction("getUnreadMessages") { promise: Promise ->
-      whenPushModuleReady(promise) {mp -> promise.resolve(messagesToJSValue(mp.inboxMessageManager.unreadMessages))}
+      whenEngagementReady(promise) {mp -> promise.resolve(messagesToJSValue(mp.inboxMessageManager.unreadMessages))}
     }
 
     AsyncFunction("markAllMessagesDeleted") { promise: Promise ->
-      whenPushModuleReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.markAllMessagesDeleted())}
+      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.markAllMessagesDeleted())}
     }
 
     AsyncFunction("markAllMessagesRead") { promise: Promise ->
-      whenPushModuleReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.markAllMessagesRead())}
+      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.markAllMessagesRead())}
     }
 
     AsyncFunction("refreshInbox") { promise: Promise ->
-      whenPushModuleReady(promise) {mp -> mp.inboxMessageManager.refreshInbox { successful -> promise.resolve(successful) }}
+      whenEngagementReady(promise) {mp -> mp.inboxMessageManager.refreshInbox { successful -> promise.resolve(successful) }}
     }
 
     AsyncFunction("setMessageRead") { messageId: String, promise: Promise ->
-      whenPushModuleReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.setMessageRead(messageId))}
+      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.setMessageRead(messageId))}
     }
 
     AsyncFunction("trackMessageOpened") { messageId: String, promise: Promise ->
-      whenPushModuleReady(promise) {mp ->
+      whenEngagementReady(promise) {mp ->
         val message = mp.inboxMessageManager.messages.find { m -> m.id === messageId }
         if (message != null) {
           mp.analyticsManager.trackInboxOpenEvent(message)
@@ -195,18 +205,18 @@ class ExpoMarketingCloudSdkModule : Module() {
     }
 
     AsyncFunction("isAnalyticsEnabled") { promise: Promise ->
-      whenPushModuleReady(promise) { mp -> promise.resolve(mp.analyticsManager.areAnalyticsEnabled()) }
+      whenEngagementReady(promise) { mp -> promise.resolve(mp.analyticsManager.areAnalyticsEnabled()) }
     }
 
     AsyncFunction("enableAnalytics") { promise: Promise ->
-      whenPushModuleReady(promise) { mp ->
+      whenEngagementReady(promise) { mp ->
         mp.analyticsManager.enableAnalytics()
         promise.resolve(mp.analyticsManager.areAnalyticsEnabled())
       }
     }
 
     AsyncFunction("disableAnalytics") { promise: Promise ->
-      whenPushModuleReady(promise) { mp ->
+      whenEngagementReady(promise) { mp ->
         mp.analyticsManager.disableAnalytics()
         promise.resolve(mp.analyticsManager.areAnalyticsEnabled())
       }
@@ -253,7 +263,7 @@ class ExpoMarketingCloudSdkModule : Module() {
         }
 
         "onInboxResponse" -> {
-          whenPushModuleReady(null) { mp ->
+          whenEngagementReady(null) { mp ->
             if (inboxResponseListener == null) {
               val listener = object: InboxResponseListener {
                 override fun onInboxMessagesChanged(messages: MutableList<InboxMessage>) {
@@ -270,7 +280,7 @@ class ExpoMarketingCloudSdkModule : Module() {
         }
 
         "onRegistrationResponseSucceeded" -> {
-          whenPushModuleReady(null) { mp ->
+          whenEngagementReady(null) { mp ->
             if (registrationListener == null) {
               val listener = object: RegistrationEventListener {
                 override fun onRegistrationReceived(it: Registration) {
@@ -329,7 +339,7 @@ class ExpoMarketingCloudSdkModule : Module() {
           val listener = inboxResponseListener
           if (listener != null) {
             inboxResponseListener = null
-            whenPushModuleReady(null) { mp ->
+            whenEngagementReady(null) { mp ->
               try {
                 mp.inboxMessageManager.unregisterInboxResponseListener(listener)
               } catch (ex: Throwable) {
@@ -343,7 +353,7 @@ class ExpoMarketingCloudSdkModule : Module() {
           val listener2 = registrationListener
           if (listener2 != null) {
             registrationListener = null
-            whenPushModuleReady(null) { mp ->
+            whenEngagementReady(null) { mp ->
               try {
                 mp.registrationManager.unregisterForRegistrationEvents(listener2)
               } catch (ex: Throwable) {
@@ -356,14 +366,29 @@ class ExpoMarketingCloudSdkModule : Module() {
     }
   }
 
-  private fun whenPushModuleReady(promise: Promise?, callback: (mp: PushModuleInterface) -> Unit) {
-    SFMCSdk.requestSdk { sdk -> sdk.mp {mp ->
+  private fun whenEngagementReady(promise: Promise?, callback: (mp: MarketingCloudSdk) -> Unit) {
+    MarketingCloudSdk.requestSdk { mp ->
       if (mp.initializationStatus.status == InitializationStatus.Status.FAILED) {
-        promise?.reject("ERR_SFMC_SDK_INIT", "Marketing Cloud Push Module failed to initialize", null)
+        if (promise != null) {
+          promise.reject("ERR_SFMC_SDK_INIT", "Marketing Cloud SDK failed to initialize", null)
+        } else {
+          android.util.Log.e("expo-marketingcloudsdk", "Marketing Cloud SDK failed to initialize")
+        }
       } else {
         callback(mp)
       }
-    } }
+    }
+  }
+
+  private fun whenPushFeatureReady(promise: Promise, callback: (push: PushFeature) -> Unit) {
+    PushFeature.requestSdk { push ->
+      val status = push.getInitializationStatus()
+      if (status == null || status.status == PushFeatureInitializationStatus.Status.FAILED) {
+        promise.reject("ERR_SFMC_SDK_INIT", "Marketing Cloud Push Feature failed to initialize", null)
+      } else {
+        callback(push)
+      }
+    }
   }
 
   private fun messagesToJSValue(messages: List<InboxMessage>): List<Map<String, Any?>> {

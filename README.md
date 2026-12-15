@@ -9,11 +9,7 @@ It allows Expo-based apps to integrate with the Marketing Cloud SDK.
 To install the package use your preferred package manager:
 
 ```bash
-npm install @allboatsrise/expo-marketingcloudsdk expo-notifications zod
-```
-or
-```bash
-yarn add @allboatsrise/expo-marketingcloudsdk expo-notifications zod
+npm install @allboatsrise/expo-marketingcloudsdk expo-notifications expo-build-properties zod
 ```
 
 ## Plugin setup
@@ -24,6 +20,11 @@ Add package to `plugins` in `app.js`/`app.config.js` with minimal configuration.
 ```json
 "expo": {
   "plugins": [
+    ["expo-build-properties", {
+      "android": {
+        "minSdkVersion": 26
+      }
+    }],
     [
       "@allboatsrise/expo-marketingcloudsdk", {
         "appId": "<< MARKETING_CLOUD_APP_ID >>",

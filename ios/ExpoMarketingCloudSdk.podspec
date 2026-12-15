@@ -20,8 +20,8 @@ Pod::Spec.new do |s|
 
   s.dependency 'ExpoModulesCore'
   s.dependency 'ExpoNotifications'
-  s.dependency 'MarketingCloudSDK', '9.0.3'
-  s.dependency 'MarketingCloud-SFMCSdk', '2.0.2'
+  s.dependency 'MarketingCloudSDK', '10.0.0'
+  s.dependency 'SFPushFeatureSDK', '1.0.0'
 
   # Swift/Objective-C compatibility
   s.pod_target_xcconfig = {

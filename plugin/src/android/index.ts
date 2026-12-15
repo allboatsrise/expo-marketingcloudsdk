@@ -1,5 +1,5 @@
 import { ConfigPlugin, AndroidConfig, withStringsXml, withProjectBuildGradle, withAppBuildGradle} from '@expo/config-plugins';
-import { mergeContents } from '@expo/config-plugins/build/utils/generateCode';
+import { mergeContents, removeGeneratedContents } from '@expo/config-plugins/build/utils/generateCode';
 import { MarketingCloudSdkPluginValidProps } from '../types';
 
 export const withAndroidConfig: ConfigPlugin<MarketingCloudSdkPluginValidProps> = (config, props) => {
@@ -27,12 +27,21 @@ const withConfigureRepository: ConfigPlugin<MarketingCloudSdkPluginValidProps> =
   })
 
   return withAppBuildGradle(config, async config => {
+    const tag = '@allboatsrise/expo-marketingcloudsdk(maven:dependencies)';
+    const escapedTag = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let contents = config.modResults.contents;
+    let previousContents = removeGeneratedContents(contents, escapedTag);
+    while (previousContents !== null) {
+      contents = previousContents;
+      previousContents = removeGeneratedContents(contents, escapedTag);
+    }
+
     config.modResults.contents = mergeContents({
-      src: config.modResults.contents,
-      newSrc: `    implementation 'com.salesforce.marketingcloud:marketingcloudsdk:8.2.2'`,
+      src: contents,
+      newSrc: `    implementation 'com.salesforce.marketingcloud:marketingcloudsdk:10.0.0'`,
       anchor: /dependencies\s?{/,
       offset: 1,
-      tag: '@allboatsrise/expo-marketingcloudsdk(maven:dependencies)',
+      tag,
       comment: '//'
     }).contents
     
