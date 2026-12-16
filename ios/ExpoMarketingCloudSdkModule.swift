@@ -271,7 +271,7 @@ public class ExpoMarketingCloudSdkModule: Module, ExpoMarketingCloudSdkLoggerDel
         let messages = mp.getAllMessages()
         
         if let messages = messages {
-          let message = (messages as! [[AnyHashable : Any]]).first(where: {mp.messageId(forMessage: $0) == messageId })
+          let message = (messages as! [[AnyHashable : Any]]).first(where: { $0["id"] as? String == messageId })
           
           if let message = message {
             mp.trackMessageOpened(message)

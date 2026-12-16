@@ -3,8 +3,8 @@ const test = require('node:test');
 const { withAndroidConfig } = require('../build/android');
 
 const tag = '@allboatsrise/expo-marketingcloudsdk(maven:dependencies)';
-const oldBlock = `// @generated begin ${tag} - expo prebuild (DO NOT MODIFY) sync-old
-    implementation 'com.salesforce.marketingcloud:marketingcloudsdk:8.2.2'
+const oldBlock = (version) => `// @generated begin ${tag} - expo prebuild (DO NOT MODIFY) sync-old
+    implementation 'com.salesforce.marketingcloud:marketingcloudsdk:${version}'
 // @generated end ${tag}`;
 
 async function applyPlugin(contents) {
@@ -18,17 +18,18 @@ async function applyPlugin(contents) {
 }
 
 test('upgrades previously generated Android SDK dependencies without duplicates', async () => {
-  const contents = `dependencies {\n${oldBlock}\n${oldBlock}\n}`;
+  const contents = `dependencies {\n${oldBlock('8.2.2')}\n${oldBlock('10.0.0')}\n}`;
   const updated = await applyPlugin(contents);
   assert.equal((updated.match(/implementation 'com\.salesforce\.marketingcloud:marketingcloudsdk:/g) || []).length, 1);
-  assert.match(updated, /marketingcloudsdk:10\.0\.0/);
+  assert.match(updated, /marketingcloudsdk:11\.1\.0/);
   assert.doesNotMatch(updated, /marketingcloudsdk:8\.2\.2/);
+  assert.doesNotMatch(updated, /marketingcloudsdk:10\.0\.0/);
   assert.equal(await applyPlugin(updated), updated);
 });
 
 test('adds the Android SDK dependency to a fresh project', async () => {
   const updated = await applyPlugin('dependencies {\n    implementation "example:library:1.0"\n}');
-  assert.match(updated, /marketingcloudsdk:10\.0\.0/);
+  assert.match(updated, /marketingcloudsdk:11\.1\.0/);
   assert.match(updated, /implementation "example:library:1\.0"/);
   assert.equal(await applyPlugin(updated), updated);
 });

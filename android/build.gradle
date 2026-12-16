@@ -25,5 +25,5 @@ dependencies {
   implementation 'host.exp.exponent:expo.modules.notifications:[55.0.20,)'
   implementation 'com.facebook.react:react-native:+'
   implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3"
-  api "com.salesforce.marketingcloud:marketingcloudsdk:10.0.0"
+  api "com.salesforce.marketingcloud:marketingcloudsdk:11.1.0"
 }
