@@ -2,13 +2,13 @@ import ExpoModulesCore
 import SFMCSDK
 import MarketingCloudSDK
 import PushFeatureSDK
+import InboxFeatureSDK
 
 let onLogEvent = "onLog"
 let onInboxResponseEvent = "onInboxResponse"
 let onRegistrationResponseSucceededEvent = "onRegistrationResponseSucceeded"
 
-public class ExpoMarketingCloudSdkModule: Module, ExpoMarketingCloudSdkLoggerDelegate {
-  private var refreshInboxPromise: Promise?
+public class ExpoMarketingCloudSdkModule: Module, ExpoMarketingCloudSdkLoggerDelegate, InboxResponseDelegate {
   private var logger: ExpoMarketingCloudSdkLogger?
   private var defaultLogLevel: LogLevel = LogLevel.none
   
@@ -39,12 +39,18 @@ public class ExpoMarketingCloudSdkModule: Module, ExpoMarketingCloudSdkLoggerDel
     
     // Event: onInboxResponseEvent
     OnStartObserving(onInboxResponseEvent) {
-      NotificationCenter.default.addObserver(self, selector: #selector(self.inboxMessagesNewInboxMessagesListener), name: NSNotification.Name.SFMCInboxMessagesNewInboxMessages, object: nil)
-      NotificationCenter.default.addObserver(self, selector: #selector(self.inboxMessagesRefreshCompleteListener), name: NSNotification.Name.SFMCInboxMessagesRefreshComplete, object: nil)
+      InboxFeature.requestSdk { inbox in
+        guard let inbox else {
+          log.warn("[expo-marketingcloudsdk] Marketing Cloud Inbox feature is unavailable.")
+          return
+        }
+        inbox.registerInboxResponseDelegate(self)
+      }
     }
     OnStopObserving(onInboxResponseEvent) {
-      NotificationCenter.default.removeObserver(self, name: NSNotification.Name.SFMCInboxMessagesNewInboxMessages, object: nil)
-      NotificationCenter.default.removeObserver(self, name: NSNotification.Name.SFMCInboxMessagesRefreshComplete, object: nil)
+      InboxFeature.requestSdk { inbox in
+        inbox?.unregisterInboxResponseDelegate(self)
+      }
     }
     
     // Event: onRegistrationResponseSucceededEvent
@@ -180,108 +186,96 @@ public class ExpoMarketingCloudSdkModule: Module, ExpoMarketingCloudSdkLoggerDel
     }
 
     AsyncFunction("deleteMessage") { (messageId: String, promise: Promise) in
-      self.withEngagement(promise: promise) { mp in
-        promise.resolve(mp.markMessageWithIdDeleted(messageId: messageId))
+      self.withInboxFeature(promise: promise) { inbox in
+        _ = inbox.markMessageDeleted(id: messageId)
+        promise.resolve(nil)
       }
     }
 
     AsyncFunction("getDeletedMessageCount") { (promise: Promise) in
-      self.withEngagement(promise: promise) { mp in
-        promise.resolve(mp.getDeletedMessagesCount())
+      self.withInboxFeature(promise: promise) { inbox in
+        promise.resolve(inbox.getDeletedMessagesCount())
       }
     }
 
     AsyncFunction("getDeletedMessages") { (promise: Promise) in
-      self.withEngagement(promise: promise) { mp in
-        promise.resolve(self.messagesToJSValue(messages: mp.getDeletedMessages()))
+      self.withInboxFeature(promise: promise) { inbox in
+        promise.resolve(self.messagesToJSValue(messages: inbox.getDeletedMessages()))
       }
     }
 
     AsyncFunction("getMessageCount") { (promise: Promise) in
-      self.withEngagement(promise: promise) { mp in
-        promise.resolve(mp.getAllMessagesCount())
+      self.withInboxFeature(promise: promise) { inbox in
+        promise.resolve(inbox.getAllMessagesCount())
       }
     }
 
     AsyncFunction("getMessages") { (promise: Promise) in
-      self.withEngagement(promise: promise) { mp in
-        promise.resolve(self.messagesToJSValue(messages: mp.getAllMessages()))
+      self.withInboxFeature(promise: promise) { inbox in
+        promise.resolve(self.messagesToJSValue(messages: inbox.getAllMessages()))
       }
     }
 
     AsyncFunction("getReadMessageCount") { (promise: Promise) in
-      self.withEngagement(promise: promise) { mp in
-        promise.resolve(mp.getReadMessagesCount())
+      self.withInboxFeature(promise: promise) { inbox in
+        promise.resolve(inbox.getReadMessagesCount())
       }
     }
 
     AsyncFunction("getReadMessages") { (promise: Promise) in
-      self.withEngagement(promise: promise) { mp in
-        promise.resolve(self.messagesToJSValue(messages: mp.getReadMessages()))
+      self.withInboxFeature(promise: promise) { inbox in
+        promise.resolve(self.messagesToJSValue(messages: inbox.getReadMessages()))
       }
     }
 
     AsyncFunction("getUnreadMessageCount") { (promise: Promise) in
-      self.withEngagement(promise: promise) { mp in
-        promise.resolve(mp.getUnreadMessagesCount())
+      self.withInboxFeature(promise: promise) { inbox in
+        promise.resolve(inbox.getUnreadMessagesCount())
       }
     }
 
     AsyncFunction("getUnreadMessages") { (promise: Promise) in
-      self.withEngagement(promise: promise) { mp in
-        promise.resolve(self.messagesToJSValue(messages: mp.getUnreadMessages()))
+      self.withInboxFeature(promise: promise) { inbox in
+        promise.resolve(self.messagesToJSValue(messages: inbox.getUnreadMessages()))
       }
     }
 
     AsyncFunction("markAllMessagesDeleted") { (promise: Promise) in
-      self.withEngagement(promise: promise) { mp in
-        promise.resolve(mp.markAllMessagesDeleted())
+      self.withInboxFeature(promise: promise) { inbox in
+        _ = inbox.markAllMessagesDeleted()
+        promise.resolve(nil)
       }
     }
 
     AsyncFunction("markAllMessagesRead") { (promise: Promise) in
-      self.withEngagement(promise: promise) { mp in
-        promise.resolve(mp.markAllMessagesRead())
+      self.withInboxFeature(promise: promise) { inbox in
+        _ = inbox.markAllMessagesRead()
+        promise.resolve(nil)
       }
     }
 
     AsyncFunction("refreshInbox") { (promise: Promise) in
-      self.withEngagement(promise: promise) { mp in
-        let successful = mp.refreshMessages()
-        if (successful == false) {
-          promise.resolve(false)
-        } else {
-          // resolve previous promise if one exists
-          self.refreshInboxPromise?.resolve(false)
-          
-          // queue latest promise
-          self.refreshInboxPromise = promise
+      self.withInboxFeature(promise: promise) { inbox in
+        inbox.refreshMessages { successful, _ in
+          promise.resolve(successful)
         }
       }
     }
 
     AsyncFunction("setMessageRead") { (messageId: String, promise: Promise) in
-      self.withEngagement(promise: promise) { mp in
-        promise.resolve(mp.markMessageWithIdRead(messageId: messageId))
+      self.withInboxFeature(promise: promise) { inbox in
+        _ = inbox.markMessageRead(id: messageId)
+        promise.resolve(nil)
       }
     }
     
     AsyncFunction("trackMessageOpened") { (messageId: String, promise: Promise) in
-      self.withEngagement(promise: promise) { mp in
-        let messages = mp.getAllMessages()
-        
-        if let messages = messages {
-          let message = (messages as! [[AnyHashable : Any]]).first(where: { $0["id"] as? String == messageId })
-          
-          if let message = message {
-            mp.trackMessageOpened(message)
-            promise.resolve(true)
-          } else {
-            promise.resolve(false)
-          }
-        } else {
-          promise.resolve(false)
+      self.withInboxFeature(promise: promise) { inbox in
+        let message = inbox.getAllMessages().first { $0.messageId == messageId }
+        if let message {
+          inbox.trackMessageOpenEvent(message)
         }
+        promise.resolve(message != nil)
       }
     }
 
@@ -307,21 +301,10 @@ public class ExpoMarketingCloudSdkModule: Module, ExpoMarketingCloudSdkLoggerDel
 
   }
   
-  @objc
-  private func inboxMessagesNewInboxMessagesListener() {
-    self.withEngagement { mp in
-      self.sendEvent("onInboxResponse", [
-        "messages": self.messagesToJSValue(messages: mp.getAllMessages())
-      ])
-    }
-  }
-  
-  @objc
-  private func inboxMessagesRefreshCompleteListener() {
-    if (self.refreshInboxPromise != nil) {
-      self.refreshInboxPromise!.resolve(true)
-      self.refreshInboxPromise = nil
-    }
+  public func inboxMessagesDidChange(_ messages: [InboxMessage], source: MessageProducer) {
+    sendEvent("onInboxResponse", [
+      "messages": messagesToJSValue(messages: messages)
+    ])
   }
   
   internal func onLog(level: LogLevel, subsystem: String, category: LoggerCategory, message: String) {
@@ -357,40 +340,62 @@ public class ExpoMarketingCloudSdkModule: Module, ExpoMarketingCloudSdkLoggerDel
     }
   }
 
-  private func messagesToJSValue(messages: [Any]?) -> [[AnyHashable : Any?]] {
-    if let messages = messages {
-      let dateFormatter = ISO8601DateFormatter()
-      
-      return (messages as! [NSDictionary]).map {message in
-        let endDateUtc = message["endDateUtc"] as? Date
-        let sendDateUtc = message["sendDateUtc"] as? Date
-        let startDateUtc = message["startDateUtc"] as? Date
-        let keys = message["keys"] as? [[AnyHashable : Any]]
-        let mediaUrl = message["media.url"] as? String
-        let mediaAltText = message["media.altText"] as? String
-        
-        return [
-          "alert": message["alert"],
-          "custom": message["custom"],
-          "customKeys": keys != nil ? Dictionary(uniqueKeysWithValues: keys!.map{ ($0["key"] as? String, $0["value"] as? String)}) : [],
-          "deleted": message["deleted"] as? Int == 0 ? false : true,
-          "endDateUtc": endDateUtc != nil ? dateFormatter.string(from: endDateUtc!) : nil,
-          "id": message["id"],
-          "inboxMessage": message["inboxMessage"],
-          "inboxMessageType": (message["inboxMessageType"] as? Int).map { $0 + 1 },
-          "inboxSubtitle": message["inboxSubtitle"],
-          "media": mediaUrl != nil ? ["url": mediaUrl, "altText": mediaAltText] : nil,
-          "read": message["read"] as? Int == 0 ? false : true,
-          "sendDateUtc": sendDateUtc != nil ? dateFormatter.string(from: sendDateUtc!) : nil,
-          "sound": message["sound"],
-          "startDateUtc": startDateUtc != nil ? dateFormatter.string(from: startDateUtc!) : nil,
-          "subject": message["subject"],
-          "subtitle":message["subtitle"],
-          "title":message["title"],
-          "url":message["url"],
-      ]}
-    } else {
-      return []
+  private func withInboxFeature(promise: Promise, _ callback: @escaping (InboxFeatureApi) -> Void) {
+    InboxFeature.requestSdk { inbox in
+      guard let inbox else {
+        promise.reject("ERR_SFMC_SDK_INIT", "Marketing Cloud Inbox feature is unavailable")
+        return
+      }
+      callback(inbox)
     }
+  }
+
+  private func messagesToJSValue(messages: [InboxMessage]) -> [[String: Any?]] {
+    let dateFormatter = ISO8601DateFormatter()
+
+    return messages.map { message in
+      let notification = message.notificationMessage
+      let messageType: Int?
+      switch message.messageType {
+      case .legacy: messageType = 1
+      case .advanced: messageType = 2
+      case .pcti: messageType = 3
+      @unknown default: messageType = nil
+      }
+
+      return [
+        "alert": notification?["alert"],
+        "custom": customToJSValue(message.custom),
+        "customKeys": message.customKeys ?? [:],
+        "deleted": message.deleted,
+        "endDateUtc": message.endDate.map { dateFormatter.string(from: $0) },
+        "id": message.messageId,
+        "inboxMessage": message.message?.text,
+        "inboxMessageType": messageType,
+        "inboxSubtitle": message.subtitle?.text,
+        "media": message.media.map { ["url": $0.url, "altText": $0.altText] },
+        "read": message.read,
+        "sendDateUtc": message.sendDate.map { dateFormatter.string(from: $0) },
+        "sound": message.sound,
+        "startDateUtc": message.startDate.map { dateFormatter.string(from: $0) },
+        "subject": message.subject?.text,
+        "subtitle": notification?["subtitle"],
+        "title": notification?["title"],
+        "url": message.action.value,
+      ]
+    }
+  }
+
+  private func customToJSValue(_ custom: String?) -> [String: Any]? {
+    guard let custom else { return nil }
+    guard
+      let data = custom.data(using: .utf8),
+      let value = try? JSONSerialization.jsonObject(with: data),
+      let dictionary = value as? [String: Any]
+    else {
+      log.warn("[expo-marketingcloudsdk] An Inbox message contained custom data that wasn't a JSON object.")
+      return nil
+    }
+    return dictionary
   }
 }

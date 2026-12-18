@@ -3,6 +3,7 @@ import ExpoNotifications
 import SFMCSDK
 import MarketingCloudSDK
 import PushFeatureSDK
+import InboxFeatureSDK
 
 public class ExpoMarketingCloudSdkAppDelegateSubscriber : ExpoAppDelegateSubscriber {
   private var notificationDelegate: ExpoMarketingCloudSdkNotificationsDelegate?
@@ -30,12 +31,9 @@ public class ExpoMarketingCloudSdkAppDelegateSubscriber : ExpoAppDelegateSubscri
     var mobilePushBuilder = MarketingCloudSdkConfigBuilder(appId: appId)
         .setAccessToken(accessToken)
         .setMarketingCloudServerUrl(serverUrl)
-        .setInboxEnabled(inboxEnabled)
         .setLocationEnabled(locationEnabled)
         .setAnalyticsEnabled(analyticsEnabled)
-        .setApplicationControlsBadging(applicationControlsBadging)
         .setDelayRegistrationUntilContactKeyIsSet(delayRegistrationUntilContactKeyIsSet)
-        .setMarkMessageReadOnInboxNotificationOpen(markMessageReadOnInboxNotificationOpen)
     
     if let mid {
       mobilePushBuilder = mobilePushBuilder.setMid(mid)
@@ -47,6 +45,14 @@ public class ExpoMarketingCloudSdkAppDelegateSubscriber : ExpoAppDelegateSubscri
           let delegate = ExpoMarketingCloudSdkNotificationsDelegate()
           self.notificationDelegate = delegate
           NotificationCenterManager.shared.addDelegate(delegate)
+        } else if status.moduleName == .inboxFeature && status.initStatus == .success {
+          InboxFeature.requestSdk { inbox in
+            guard let inbox else {
+              log.warn("[expo-marketingcloudsdk] Marketing Cloud Inbox feature is unavailable.")
+              return
+            }
+            inbox.setInboxEnabled(inboxEnabled)
+          }
         } else if status.initStatus != .success {
           log.warn("[expo-marketingcloudsdk] Failed to initialize \(status.moduleName.rawValue): \(status.initStatus.rawValue)")
         }
@@ -56,10 +62,15 @@ public class ExpoMarketingCloudSdkAppDelegateSubscriber : ExpoAppDelegateSubscri
     let pushFeatureConfig = PushFeatureConfigBuilder()
       .setApplicationControlsBadging(applicationControlsBadging)
       .build()
+    let inboxFeatureConfig = InboxFeatureConfigBuilder()
+      .setMarkMessageReadOnInboxNotificationOpen(markMessageReadOnInboxNotificationOpen)
+      .setUnreadMessageBadgeEnabled(!applicationControlsBadging)
+      .build()
     SFMCSdk.initializeSdk(
       ConfigBuilder()
         .setEngagement(config: mobilePushBuilder.build())
         .setPushFeature(config: pushFeatureConfig)
+        .setInboxFeature(config: inboxFeatureConfig)
         .build(),
       completion: completionHandler
     )
