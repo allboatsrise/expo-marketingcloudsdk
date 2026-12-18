@@ -38,7 +38,7 @@ const withConfigureRepository: ConfigPlugin<MarketingCloudSdkPluginValidProps> =
 
     config.modResults.contents = mergeContents({
       src: contents,
-      newSrc: `    implementation 'com.salesforce.marketingcloud:marketingcloudsdk:11.1.0'`,
+      newSrc: `    implementation 'com.salesforce.marketingcloud:marketingcloudsdk:12.0.0'`,
       anchor: /dependencies\s?{/,
       offset: 1,
       tag,

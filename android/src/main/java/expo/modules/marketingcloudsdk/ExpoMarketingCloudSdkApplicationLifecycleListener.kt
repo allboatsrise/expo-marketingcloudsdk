@@ -8,6 +8,7 @@ import android.util.Log
 import com.salesforce.marketingcloud.MCLogListener
 import com.salesforce.marketingcloud.MarketingCloudConfig
 import com.salesforce.marketingcloud.MarketingCloudSdk
+import com.salesforce.marketingcloud.inboxfeature.config.InboxFeatureConfig
 import com.salesforce.marketingcloud.pushfeature.config.PushFeatureConfig
 import com.salesforce.marketingcloud.pushfeature.notifications.NotificationCustomizationOptions
 import com.salesforce.marketingcloud.pushfeature.notifications.NotificationManager
@@ -43,9 +44,11 @@ class ExpoMarketingCloudSdkApplicationLifecycleListener : ApplicationLifecycleLi
         setAnalyticsEnabled(getAnalyticsEnabled(application))
         setMarketingCloudServerUrl(getServerUrl(application))
         setDelayRegistrationUntilContactKeyIsSet(getDelayRegistrationUntilContactKeyIsSet(application))
+      }.build(application)
+      inboxFeatureModuleConfig = InboxFeatureConfig.builder().apply {
         setInboxEnabled(getInboxEnabled(application))
         setMarkMessageReadOnInboxNotificationOpen(getMarkMessageReadOnInboxNotificationOpen(application))
-      }.build(application)
+      }.build()
       pushFeatureModuleConfig = PushFeatureConfig.builder().apply {
         if(getSenderId(application) != "") setSenderId(getSenderId(application))
         setNotificationCustomizationOptions(

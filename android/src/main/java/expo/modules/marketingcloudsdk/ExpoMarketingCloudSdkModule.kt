@@ -4,14 +4,16 @@ import com.facebook.react.bridge.ReadableMap
 import com.salesforce.marketingcloud.InitializationStatus
 import com.salesforce.marketingcloud.MCLogListener
 import com.salesforce.marketingcloud.MarketingCloudSdk
+import com.salesforce.marketingcloud.inboxfeature.InboxFeature
+import com.salesforce.marketingcloud.inboxfeature.InboxMessageManager
+import com.salesforce.marketingcloud.inboxmodels.InboxMessage
 import com.salesforce.marketingcloud.sfmcsdk.SFMCSdk
+import com.salesforce.marketingcloud.sfmcsdk.components.events.Event
 import com.salesforce.marketingcloud.sfmcsdk.components.events.EventManager
 import com.salesforce.marketingcloud.sfmcsdk.components.logging.LogLevel
 import com.salesforce.marketingcloud.sfmcsdk.components.logging.LogListener
 import com.salesforce.marketingcloud.pushfeature.PushFeature
 import com.salesforce.marketingcloud.pushfeature.PushFeatureInitializationStatus
-import com.salesforce.marketingcloud.messages.inbox.InboxMessage
-import com.salesforce.marketingcloud.messages.inbox.InboxMessageManager.InboxResponseListener
 import com.salesforce.marketingcloud.registration.Registration
 import com.salesforce.marketingcloud.registration.RegistrationManager.RegistrationEventListener
 import expo.modules.kotlin.Promise
@@ -23,7 +25,7 @@ import java.text.SimpleDateFormat
 
 class ExpoMarketingCloudSdkModule : Module() {
   private var defaultLogLevel : Int = MCLogListener.WARN
-  private var inboxResponseListener : InboxResponseListener? = null
+  private var inboxResponseListener : InboxMessageManager.InboxResponseListener? = null
   private var registrationListener : RegistrationEventListener? = null
 
   // Each module class must implement the definition function. The definition consists of components
@@ -143,62 +145,81 @@ class ExpoMarketingCloudSdkModule : Module() {
     }
 
     AsyncFunction("deleteMessage") { messageId: String, promise: Promise ->
-      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.deleteMessage(messageId))}
+      whenInboxFeatureReady(promise) {
+        it.deleteMessage(messageId)
+        promise.resolve(null)
+      }
     }
 
     AsyncFunction("getDeletedMessageCount") { promise: Promise ->
-      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.deletedMessageCount)}
+      whenInboxFeatureReady(promise) { manager -> promise.resolve(manager.getDeletedMessageCount()) }
     }
 
     AsyncFunction("getDeletedMessages") { promise: Promise ->
-      whenEngagementReady(promise) {mp -> promise.resolve(messagesToJSValue(mp.inboxMessageManager.deletedMessages))}
+      whenInboxFeatureReady(promise) { manager -> promise.resolve(messagesToJSValue(manager.getDeletedMessages())) }
     }
 
     AsyncFunction("getMessageCount") { promise: Promise ->
-      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.messageCount)}
+      whenInboxFeatureReady(promise) { manager -> promise.resolve(manager.getMessageCount()) }
     }
 
     AsyncFunction("getMessages") { promise: Promise ->
-      whenEngagementReady(promise) {mp -> promise.resolve(messagesToJSValue(mp.inboxMessageManager.messages))}
+      whenInboxFeatureReady(promise) { manager -> promise.resolve(messagesToJSValue(manager.getMessages())) }
     }
 
     AsyncFunction("getReadMessageCount") { promise: Promise ->
-      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.readMessageCount)}
+      whenInboxFeatureReady(promise) { manager -> promise.resolve(manager.getReadMessageCount()) }
     }
 
     AsyncFunction("getReadMessages") { promise: Promise ->
-      whenEngagementReady(promise) {mp -> promise.resolve(messagesToJSValue(mp.inboxMessageManager.readMessages))}
+      whenInboxFeatureReady(promise) { manager -> promise.resolve(messagesToJSValue(manager.getReadMessages())) }
     }
 
     AsyncFunction("getUnreadMessageCount") { promise: Promise ->
-      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.unreadMessageCount)}
+      whenInboxFeatureReady(promise) { manager -> promise.resolve(manager.getUnreadMessageCount()) }
     }
 
     AsyncFunction("getUnreadMessages") { promise: Promise ->
-      whenEngagementReady(promise) {mp -> promise.resolve(messagesToJSValue(mp.inboxMessageManager.unreadMessages))}
+      whenInboxFeatureReady(promise) { manager -> promise.resolve(messagesToJSValue(manager.getUnreadMessages())) }
     }
 
     AsyncFunction("markAllMessagesDeleted") { promise: Promise ->
-      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.markAllMessagesDeleted())}
+      whenInboxFeatureReady(promise) {
+        it.markAllMessagesDeleted()
+        promise.resolve(null)
+      }
     }
 
     AsyncFunction("markAllMessagesRead") { promise: Promise ->
-      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.markAllMessagesRead())}
+      whenInboxFeatureReady(promise) {
+        it.markAllMessagesRead()
+        promise.resolve(null)
+      }
     }
 
     AsyncFunction("refreshInbox") { promise: Promise ->
-      whenEngagementReady(promise) {mp -> mp.inboxMessageManager.refreshInbox { successful -> promise.resolve(successful) }}
+      whenInboxFeatureReady(promise) { manager ->
+        lateinit var listener: InboxMessageManager.InboxRefreshListener
+        listener = InboxMessageManager.InboxRefreshListener { successful, _ ->
+          promise.resolve(successful)
+          manager.unregisterInboxRefreshListener(listener)
+        }
+        manager.refreshInbox(listener)
+      }
     }
 
     AsyncFunction("setMessageRead") { messageId: String, promise: Promise ->
-      whenEngagementReady(promise) {mp -> promise.resolve(mp.inboxMessageManager.setMessageRead(messageId))}
+      whenInboxFeatureReady(promise) {
+        it.setMessageRead(messageId)
+        promise.resolve(null)
+      }
     }
 
     AsyncFunction("trackMessageOpened") { messageId: String, promise: Promise ->
-      whenEngagementReady(promise) {mp ->
-        val message = mp.inboxMessageManager.messages.find { m -> m.id === messageId }
+      whenInboxFeatureReady(promise) { manager ->
+        val message = manager.getMessages().find { m -> m.id == messageId }
         if (message != null) {
-          mp.analyticsManager.trackInboxOpenEvent(message)
+          manager.trackMessageOpenEvent(message)
         }
         promise.resolve(message != null)
       }
@@ -263,17 +284,17 @@ class ExpoMarketingCloudSdkModule : Module() {
         }
 
         "onInboxResponse" -> {
-          whenEngagementReady(null) { mp ->
+          whenInboxFeatureReady(null) { manager ->
             if (inboxResponseListener == null) {
-              val listener = object: InboxResponseListener {
-                override fun onInboxMessagesChanged(messages: MutableList<InboxMessage>) {
+              val listener = object: InboxMessageManager.InboxResponseListener {
+                override fun onInboxMessagesChanged(messages: List<InboxMessage>, source: Event.Producer) {
                   sendEvent("onInboxResponse", mapOf(
                           "messages" to messagesToJSValue(messages)
                   ))
                 }
               }
 
-              mp.inboxMessageManager.registerInboxResponseListener(listener)
+              manager.registerInboxResponseListener(listener)
               inboxResponseListener = listener
             }
           }
@@ -339,12 +360,8 @@ class ExpoMarketingCloudSdkModule : Module() {
           val listener = inboxResponseListener
           if (listener != null) {
             inboxResponseListener = null
-            whenEngagementReady(null) { mp ->
-              try {
-                mp.inboxMessageManager.unregisterInboxResponseListener(listener)
-              } catch (ex: Throwable) {
-                throw ex
-              }
+            whenInboxFeatureReady(null) { manager ->
+              manager.unregisterInboxResponseListener(listener)
             }
           }
         }
@@ -391,37 +408,51 @@ class ExpoMarketingCloudSdkModule : Module() {
     }
   }
 
+  private fun whenInboxFeatureReady(promise: Promise?, callback: (manager: InboxMessageManager) -> Unit) {
+    if (!InboxFeature.isReady()) {
+      if (promise != null) {
+        promise.reject("ERR_SFMC_SDK_INIT", "Marketing Cloud Inbox feature failed to initialize", null)
+      } else {
+        android.util.Log.e("expo-marketingcloudsdk", "Marketing Cloud Inbox feature failed to initialize")
+      }
+      return
+    }
+
+    InboxFeature.requestSdk { inboxFeature ->
+      callback(inboxFeature.getInboxMessageManager())
+    }
+  }
+
   private fun messagesToJSValue(messages: List<InboxMessage>): List<Map<String, Any?>> {
     val dateFormatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
 
     return messages.map {
-      var media = it.media
-      var custom = it.custom
+      val media = it.media
+      val notification = it.notificationMessage
+      val custom = it.custom
 
       mapOf(
-        "alert" to it.alert,
+        "alert" to notification?.alert,
         "custom" to if (custom != null) Json.decodeFromString(ExpoMarketingCloudSdkKotlinxGenericMapSerializer, custom) else null,
         "customKeys" to it.customKeys,
         "deleted" to it.deleted,
-        "endDateUtc" to if (it.endDateUtc != null) dateFormatter.format(it.endDateUtc) else null,
+        "endDateUtc" to it.endDateUtc?.let(dateFormatter::format),
         "id" to it.id,
-        "inboxMessage" to it.inboxMessage,
-        "inboxMessageType" to when(val type = it.messageType) {
-          is Int -> type + 1
-          else -> null
-        },
-        "inboxSubtitle" to it.inboxSubtitle,
+        "inboxMessage" to it.inboxMessage?.text,
+        "inboxMessageType" to it.messageType.index + 1,
+        "inboxSubtitle" to it.subtitle?.text,
         "media" to if (media != null) mapOf(
           "url" to media.url,
           "altText" to media.altText,
         ) else null,
         "read" to it.read,
-        "sendDateUtc" to if (it.sendDateUtc != null) dateFormatter.format(it.sendDateUtc) else null,
+        "sendDateUtc" to it.sendDateUtc?.let(dateFormatter::format),
         "sound" to it.sound,
-        "startDateUtc" to if (it.startDateUtc != null) dateFormatter.format(it.startDateUtc) else null,
-        "subject" to it.subject,
-        "title" to it.title,
-        "url" to it.url,
+        "startDateUtc" to it.startDateUtc?.let(dateFormatter::format),
+        "subject" to it.subject?.text,
+        "subtitle" to notification?.subtitle,
+        "title" to notification?.title,
+        "url" to it.action.value,
       )
     }
   }
